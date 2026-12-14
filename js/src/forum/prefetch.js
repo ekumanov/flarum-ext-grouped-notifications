@@ -30,7 +30,7 @@ function prefetch() {
   const newCount = user.newNotificationCount() || 0;
 
   const promise = app.store
-    .find('notifications', { groupedPeek: 1 }, undefined, { errorHandler() {} })
+    .find('notifications', { groupedPeek: 1, page: { total: 0 } }, undefined, { errorHandler() {} })
     .then((results) => {
       // A real load got there first (the bell's own load waits for this
       // promise, so that only happens if something else loaded the list).
@@ -75,6 +75,14 @@ export function schedulePrefetch() {
 }
 
 export function extendListState() {
+  // The list never shows a total; it only follows the "next" link. Counting
+  // every entry repeats the whole grouped query, so ask core to skip it.
+  override(NotificationListState.prototype, 'requestParams', function (original) {
+    const params = original() || {};
+
+    return { ...params, page: { ...params.page, total: 0 } };
+  });
+
   override(NotificationListState.prototype, 'load', function (original) {
     const peek = this.groupedPeek;
 

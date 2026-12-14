@@ -20,7 +20,7 @@ function senderNames(notification) {
   const openList = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    app.modal.show(GroupSendersModal, { users, count });
+    app.modal.show(GroupSendersModal, { notification });
   };
 
   const t = (key, params) => app.translator.trans('ekumanov-grouped-notifications.forum.names.' + key, params);

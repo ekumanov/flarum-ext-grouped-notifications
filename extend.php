@@ -9,6 +9,7 @@
 
 use Ekumanov\GroupedNotifications\Api\NotificationResourceFields;
 use Ekumanov\GroupedNotifications\GroupedCounts;
+use Ekumanov\GroupedNotifications\GroupedNotificationsServiceProvider;
 use Ekumanov\GroupedNotifications\GroupSenders;
 use Flarum\Api\Context;
 use Flarum\Api\Endpoint;
@@ -24,19 +25,28 @@ return [
 
     new Extend\Locales(__DIR__.'/resources/locale'),
 
+    (new Extend\ServiceProvider())
+        ->register(GroupedNotificationsServiceProvider::class),
+
     (new Extend\ApiResource(Resource\NotificationResource::class))
         ->fields(NotificationResourceFields::class)
         ->endpoint(Endpoint\Index::class, fn (Endpoint\Index $endpoint) => $endpoint
             ->addDefaultInclude(['groupSenders'])
             // One query for the senders of every group on the page, instead
-            // of one per entry.
+            // of one per entry; only the few names each entry shows.
             ->after(function (Context $context, $models) {
                 resolve(GroupSenders::class)->preload($context->getActor(), $models);
 
                 return $models;
             }))
+        // The full list, fetched when someone opens "N others".
         ->endpoint(Endpoint\Show::class, fn (Endpoint\Show $endpoint) => $endpoint
-            ->addDefaultInclude(['groupSenders'])),
+            ->addDefaultInclude(['groupSenders'])
+            ->after(function (Context $context, $model) {
+                resolve(GroupSenders::class)->preload($context->getActor(), [$model], GroupSenders::LIMIT);
+
+                return $model;
+            })),
 
     // The list shows one entry per (type, subject), so count the same way:
     // three likes on one post are one unread notification, not three.

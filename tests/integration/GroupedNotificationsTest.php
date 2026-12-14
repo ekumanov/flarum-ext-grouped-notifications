@@ -228,4 +228,35 @@ class GroupedNotificationsTest extends TestCase
         $this->assertSame(1, collect($document['data'])->firstWhere('id', '22')['attributes']['groupSenderCount']);
         $this->assertSame(['dana'], $this->senderNames($document, '22'));
     }
+
+    public function test_the_list_carries_a_preview_and_the_entry_carries_everyone(): void
+    {
+        $this->database()->table('notifications')->insert([
+            'id' => 30, 'user_id' => self::ALICE, 'from_user_id' => self::ERIN, 'type' => 'postLiked',
+            'subject_id' => 1, 'data' => null, 'created_at' => Carbon::parse('2026-07-01 12:07:00'), 'is_deleted' => 0,
+        ]);
+
+        // The bell's list: only the names the sentence shows, but the full count.
+        $list = $this->json('GET', '/api/notifications', self::ALICE);
+        $this->assertSame(4, collect($list['data'])->firstWhere('id', '30')['attributes']['groupSenderCount']);
+        $this->assertSame(['erin', 'dana', 'carl'], $this->senderNames($list, '30'));
+
+        // "3 others" opened: the single entry carries everyone.
+        $one = $this->json('GET', '/api/notifications/30', self::ALICE);
+        $one['data'] = [$one['data']];
+        $this->assertSame(['erin', 'dana', 'carl', 'bob'], $this->senderNames($one, '30'));
+    }
+
+    public function test_the_list_finds_every_group_in_one_query(): void
+    {
+        $db = $this->database();
+        $db->enableQueryLog();
+
+        $document = $this->json('GET', '/api/notifications', self::ALICE);
+
+        $this->assertCount(2, $document['data']);
+
+        $senderQueries = array_filter($db->getQueryLog(), fn ($q) => str_contains($q['query'], 'as latest'));
+        $this->assertCount(1, $senderQueries);
+    }
 }

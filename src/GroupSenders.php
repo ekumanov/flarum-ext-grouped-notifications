@@ -36,10 +36,18 @@ use WeakMap;
  */
 class GroupSenders
 {
-    /** At most this many users go into the payload; the total is sent too. */
+    /**
+     * How many users a list entry carries: the most its sentence names
+     * ("Anna, Bob and Carl"). The rest come from the Show endpoint when
+     * someone opens the full list, so the bell's list stays small: a page of
+     * popular posts would otherwise carry a few hundred user records.
+     */
+    public const PREVIEW = 3;
+
+    /** At most this many users go into the full list; the total is sent too. */
     public const LIMIT = 30;
 
-    /** @var WeakMap<Notification, array{users: User[], count: int}> */
+    /** @var WeakMap<Notification, array{users: User[], count: int, limit: int}> */
     protected WeakMap $resolved;
 
     public function __construct(
@@ -51,16 +59,19 @@ class GroupSenders
     }
 
     /**
-     * Resolve the groups of a whole page of notifications in two queries.
+     * Resolve the groups of a whole page of notifications in two queries,
+     * loading at most $limit users per group (the count is always the total).
      *
      * @param iterable<Notification> $notifications
      */
-    public function preload(User $actor, iterable $notifications): void
+    public function preload(User $actor, iterable $notifications, int $limit = self::PREVIEW): void
     {
         $pending = [];
 
         foreach ($notifications as $notification) {
-            if ($notification instanceof Notification && ! isset($this->resolved[$notification]) && $notification->subject_id !== null) {
+            if ($notification instanceof Notification
+                && ($this->resolved[$notification]['limit'] ?? 0) < $limit
+                && $notification->subject_id !== null) {
                 $pending[] = $notification;
             }
         }
@@ -112,7 +123,7 @@ class GroupSenders
         $shownIds = [];
 
         foreach ($groups as $ids) {
-            array_push($shownIds, ...array_slice($ids, 0, self::LIMIT));
+            array_push($shownIds, ...array_slice($ids, 0, $limit));
         }
 
         $users = $shownIds
@@ -125,9 +136,10 @@ class GroupSenders
             $this->resolved[$notification] = [
                 'users' => array_values(array_filter(array_map(
                     fn (int $id) => $users->get($id),
-                    array_slice($ids, 0, self::LIMIT)
+                    array_slice($ids, 0, $limit)
                 ))),
                 'count' => count($ids),
+                'limit' => $limit,
             ];
         }
     }
@@ -144,12 +156,13 @@ class GroupSenders
     }
 
     /**
-     * @return array{users: User[], count: int}
+     * @return array{users: User[], count: int, limit: int}
      */
     public function for(Notification $notification): array
     {
         if (! isset($this->resolved[$notification])) {
-            // A single notification (Show endpoint, realtime push).
+            // A single notification outside the list (realtime push, the
+            // Update endpoint): a preview, like the list.
             $user = $notification->user ?? User::find($notification->user_id);
 
             if ($user) {
@@ -157,6 +170,6 @@ class GroupSenders
             }
         }
 
-        return $this->resolved[$notification] ?? ['users' => [], 'count' => 0];
+        return $this->resolved[$notification] ?? ['users' => [], 'count' => 0, 'limit' => 0];
     }
 }

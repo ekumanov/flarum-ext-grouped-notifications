@@ -74,7 +74,7 @@ class GroupedNotificationsTest extends TestCase
 
         $this->assertLessThan(300, $response->getStatusCode(), (string) $response->getBody());
 
-        return json_decode((string) $response->getBody(), true);
+        return json_decode((string) $response->getBody(), true) ?? [];
     }
 
     protected function senderNames(array $document, string $notificationId): array
@@ -157,5 +157,29 @@ class GroupedNotificationsTest extends TestCase
         $this->assertSame(2, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
         $entries = collect($this->json('GET', '/api/notifications', self::ALICE)['data']);
         $this->assertSame(4, $entries->firstWhere('id', '4')['attributes']['groupSenderCount']);
+    }
+
+    public function test_deleting_a_post_takes_its_entry_off_the_count(): void
+    {
+        $this->assertSame(2, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
+
+        // Core deletes the post's notifications with a plain query and leaves
+        // its cached row counts as they were.
+        $this->json('DELETE', '/api/posts/2', 1);
+
+        $attributes = $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes'];
+        $this->assertSame(1, $attributes['unreadNotificationCount']);
+        $this->assertSame(1, $attributes['newNotificationCount']);
+    }
+
+    public function test_a_withdrawn_notification_leaves_the_count_at_once(): void
+    {
+        $this->assertSame(2, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
+
+        // Bob unlikes post 2: NotificationSyncer flags the row with a plain
+        // update, again without touching core's cached counts.
+        $this->database()->table('notifications')->where('id', 5)->update(['is_deleted' => 1]);
+
+        $this->assertSame(1, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
     }
 }

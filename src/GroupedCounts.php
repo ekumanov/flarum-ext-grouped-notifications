@@ -21,11 +21,18 @@ use Illuminate\Database\Eloquent\Builder;
  * one post show "3" on the bell for one entry, and reading that entry takes
  * only 1 off.
  *
- * Caching: core keeps its row counts cached and clears them whenever a
- * notification is sent, read or deleted, but fires no event we could listen
- * to. So the row count (cheap, cached by core) goes into our cache key: any
- * change core notices produces a new key. Zero rows means zero entries, with
- * no query at all.
+ * Caching: the grouped count is too slow to run on every request (25-140 ms
+ * on a real forum), so it is cached under a key built from a cheap, uncached
+ * signal: how many unread rows the user has and the newest one's id (one
+ * indexed query, about 1 ms). Any row arriving, being read, withdrawn
+ * (likes taken back, mentions edited out) or deleted with its post or
+ * discussion changes the signal, so the count follows at once. Core's own
+ * cached row count can't be the signal: core clears it when a notification
+ * is sent or read, but not when one is withdrawn or deleted, so after a
+ * deletion it stays wrong for up to five minutes.
+ *
+ * Still up to TTL behind: a post or discussion being hidden, which changes
+ * what the user may see without touching their notifications.
  */
 class GroupedCounts
 {
@@ -39,14 +46,14 @@ class GroupedCounts
 
     public function unread(User $user): int
     {
-        $rows = $user->getUnreadNotificationCount();
+        [$rows, $newest] = $this->signal($user);
 
-        if ($rows <= 1) {
-            return $rows;
+        if ($rows === 0) {
+            return 0;
         }
 
         return (int) $this->cache->remember(
-            "grouped-notifications.{$user->id}.unread.$rows",
+            "grouped-notifications.{$user->id}.unread.$rows.$newest",
             self::TTL,
             fn () => $this->countGroups($user, false)
         );
@@ -54,19 +61,37 @@ class GroupedCounts
 
     public function new(User $user): int
     {
-        $rows = $user->getNewNotificationCount();
+        [$rows, $newest] = $this->signal($user);
 
-        if ($rows <= 1) {
-            return $rows;
+        if ($rows === 0) {
+            return 0;
         }
 
         $seen = $user->read_notifications_at?->getTimestamp() ?? 0;
 
         return (int) $this->cache->remember(
-            "grouped-notifications.{$user->id}.new.$rows.$seen",
+            "grouped-notifications.{$user->id}.new.$rows.$newest.$seen",
             self::TTL,
             fn () => $this->countGroups($user, true)
         );
+    }
+
+    /**
+     * Unread, not withdrawn rows: how many, and the newest id. Served from
+     * core's (user_id, is_deleted, read_at, type) index.
+     *
+     * @return array{0: int, 1: int}
+     */
+    protected function signal(User $user): array
+    {
+        $row = $this->db->table('notifications')
+            ->where('user_id', $user->id)
+            ->where('is_deleted', false)
+            ->whereNull('read_at')
+            ->selectRaw('count(*) as aggregate, coalesce(max(id), 0) as newest')
+            ->first();
+
+        return [(int) $row->aggregate, (int) $row->newest];
     }
 
     /**

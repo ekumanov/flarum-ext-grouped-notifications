@@ -8,6 +8,7 @@
  */
 
 use Ekumanov\GroupedNotifications\Api\NotificationResourceFields;
+use Ekumanov\GroupedNotifications\Api\PeekWithoutSeeing;
 use Ekumanov\GroupedNotifications\GroupedCounts;
 use Ekumanov\GroupedNotifications\GroupedNotificationsServiceProvider;
 use Ekumanov\GroupedNotifications\GroupSenders;
@@ -32,6 +33,8 @@ return [
         ->fields(NotificationResourceFields::class)
         ->endpoint(Endpoint\Index::class, fn (Endpoint\Index $endpoint) => $endpoint
             ->addDefaultInclude(['groupSenders'])
+            // A prefetch (groupedPeek=1) leaves the list unseen.
+            ->before(PeekWithoutSeeing::class)
             // One query for the senders of every group on the page, instead
             // of one per entry; only the few names each entry shows.
             ->after(function (Context $context, $models) {

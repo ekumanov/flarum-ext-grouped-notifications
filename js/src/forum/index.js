@@ -4,6 +4,7 @@ import Notification from 'flarum/forum/components/Notification';
 import username from 'flarum/common/helpers/username';
 
 import GroupSendersModal from './components/GroupSendersModal';
+import { extendListState, schedulePrefetch } from './prefetch';
 
 export { default as extend } from './extend';
 
@@ -80,6 +81,9 @@ function replaceUsername(children, replacement) {
 }
 
 app.initializers.add('ekumanov-grouped-notifications', () => {
+  extendListState();
+  schedulePrefetch();
+
   // Every notification type overrides content(), but none overrides view(),
   // which hands content() to the list item as `attrs.content`.
   extend(Notification.prototype, 'view', function (vdom) {

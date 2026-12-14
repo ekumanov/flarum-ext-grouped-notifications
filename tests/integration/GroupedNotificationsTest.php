@@ -259,4 +259,48 @@ class GroupedNotificationsTest extends TestCase
         $senderQueries = array_filter($db->getQueryLog(), fn ($q) => str_contains($q['query'], 'as latest'));
         $this->assertCount(1, $senderQueries);
     }
+
+    protected function listNotifications(array $query): array
+    {
+        $response = $this->send(
+            $this->request('GET', '/api/notifications', ['authenticatedAs' => self::ALICE])->withQueryParams($query)
+        );
+
+        $this->assertSame(200, $response->getStatusCode(), (string) $response->getBody());
+
+        return json_decode((string) $response->getBody(), true);
+    }
+
+    protected function seenAt(): ?string
+    {
+        return $this->database()->table('users')->where('id', self::ALICE)->value('read_notifications_at');
+    }
+
+    public function test_a_prefetch_lists_the_notifications_without_marking_them_seen(): void
+    {
+        $this->database()->table('users')->where('id', self::ALICE)->update(['read_notifications_at' => '2026-07-01 12:04:30']);
+
+        $document = $this->listNotifications(['groupedPeek' => '1']);
+
+        // The list itself is the same...
+        $this->assertEqualsCanonicalizing(['4', '5'], array_column($document['data'], 'id'));
+        // ...but the bell still has its new entry, here and on every device.
+        $this->assertSame('2026-07-01 12:04:30', $this->seenAt());
+        $this->assertSame(1, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['newNotificationCount']);
+    }
+
+    public function test_a_prefetch_leaves_a_never_opened_list_unseen(): void
+    {
+        $this->listNotifications(['groupedPeek' => '1']);
+
+        $this->assertNull($this->seenAt());
+    }
+
+    public function test_opening_the_list_still_marks_it_seen(): void
+    {
+        $this->listNotifications(['groupedPeek' => '0']);
+
+        $this->assertNotNull($this->seenAt());
+        $this->assertSame(0, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['newNotificationCount']);
+    }
 }

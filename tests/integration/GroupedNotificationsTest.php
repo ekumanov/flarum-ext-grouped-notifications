@@ -182,4 +182,50 @@ class GroupedNotificationsTest extends TestCase
 
         $this->assertSame(1, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
     }
+
+    /**
+     * A discussion is an ongoing stream: years of read notifications about it
+     * are not one group.
+     */
+    protected function renamed(int $id, int $from, int $minute, bool $read): array
+    {
+        $at = Carbon::parse('2026-07-01 12:00:00')->addMinutes($minute);
+
+        return [
+            'id' => $id, 'user_id' => self::ALICE, 'from_user_id' => $from, 'type' => 'discussionRenamed',
+            'subject_id' => 1, 'data' => json_encode(['postNumber' => 1]), 'created_at' => $at,
+            'read_at' => $read ? $at : null, 'is_deleted' => 0,
+        ];
+    }
+
+    public function test_a_discussion_entry_names_only_its_unread_batch(): void
+    {
+        $this->database()->table('notifications')->insert([
+            $this->renamed(20, self::BOB, 20, true),
+            $this->renamed(21, self::CARL, 21, true),
+            $this->renamed(22, self::DANA, 22, false),
+            $this->renamed(23, self::ERIN, 23, false),
+        ]);
+
+        $document = $this->json('GET', '/api/notifications', self::ALICE);
+        $entry = collect($document['data'])->firstWhere('id', '23');
+
+        // Bob and Carl were read long ago; only Erin and Dana are new.
+        $this->assertSame(2, $entry['attributes']['groupSenderCount']);
+        $this->assertSame(['erin', 'dana'], $this->senderNames($document, '23'));
+    }
+
+    public function test_a_read_discussion_entry_names_only_its_own_sender(): void
+    {
+        $this->database()->table('notifications')->insert([
+            $this->renamed(20, self::BOB, 20, true),
+            $this->renamed(21, self::CARL, 21, true),
+            $this->renamed(22, self::DANA, 22, true),
+        ]);
+
+        $document = $this->json('GET', '/api/notifications', self::ALICE);
+
+        $this->assertSame(1, collect($document['data'])->firstWhere('id', '22')['attributes']['groupSenderCount']);
+        $this->assertSame(['dana'], $this->senderNames($document, '22'));
+    }
 }

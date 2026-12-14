@@ -6,7 +6,9 @@ Flarum stores one notification per person (three likes on your post are three no
 
 ## What it does
 
-- **All the names:** the entry reads "Anna and Bob liked your post", "Anna, Bob and Carl…", or "Anna, Bob and **3 others**…". Tap "3 others" for the full list, with avatars and profile links. This applies to every notification type that groups this way (likes, replies in a followed discussion, renames, other extensions' types), because it replaces the name wherever a notification shows it.
+- **All the names:** the entry reads "Anna and Bob liked your post", "Anna, Bob and Carl…", or "Anna, Bob and **3 others**…". Tap "3 others" for the full list, with avatars and profile links. This applies to every notification type that groups this way, other extensions' included, because it replaces the name wherever a notification shows it. Who counts depends on what the notification is about:
+  - **a post** (likes, replies, mentions): everyone who ever reacted to it;
+  - **a discussion** (new posts in a discussion you follow, private discussion replies, new posts in a tag): only the batch you haven't read yet. Once read, the entry names just its latest sender, as Flarum does. A discussion followed for years doesn't turn into "Anna and 14 others posted".
 - **Counts that match the list:** the bell counts entries, not stored notifications. Five likes on one post show **1** (Flarum shows 5), and reading that entry takes the count to 0, where Flarum would take it to 4.
 
 Everyone in a group is loaded with one query per page of notifications. The counts are cached, and follow at once when a notification arrives, is read, is withdrawn (a like taken back) or goes away with its deleted post or discussion. Flarum's own count lags up to five minutes after deletions.

@@ -10,6 +10,7 @@
 namespace Ekumanov\GroupedNotifications;
 
 use Flarum\Notification\Notification;
+use Flarum\Post\Post;
 use Flarum\User\User;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Query\Builder;
@@ -23,6 +24,15 @@ use WeakMap;
  * everyone in that entry's group, newest first, with the same rules the list
  * uses (the recipient's own, not withdrawn), so the names always match the
  * entry they are shown on.
+ *
+ * Which rows make up a group depends on the subject:
+ * - A post (likes, replies, mentions): everyone who ever reacted to it, read
+ *   or not. "Anna, Bob and 3 others liked your post" is the whole story.
+ * - Anything else, mostly a discussion (new posts in a followed discussion,
+ *   private discussion replies, new posts in a tag): an ongoing stream, so
+ *   only the batch that is still unread. A read entry names just its own
+ *   sender, as Flarum does. Otherwise a discussion followed for years reads
+ *   "Anna and 14 others posted", summing up every visit since 2021.
  */
 class GroupSenders
 {
@@ -59,15 +69,27 @@ class GroupSenders
             return;
         }
 
-        $rows = $this->db->table('notifications')
+        $settled = [];
+        $queried = [];
+
+        foreach ($pending as $notification) {
+            if ($this->accumulates($notification) || $notification->read_at === null) {
+                $queried[] = $notification;
+            } else {
+                $settled[] = $notification;
+            }
+        }
+
+        $rows = ! $queried ? collect() : $this->db->table('notifications')
             ->where('user_id', $actor->id)
             ->where('is_deleted', false)
             ->whereNotNull('from_user_id')
-            ->where(function (Builder $q) use ($pending) {
-                foreach ($pending as $notification) {
+            ->where(function (Builder $q) use ($queried) {
+                foreach ($queried as $notification) {
                     $q->orWhere(fn (Builder $q) => $q
                         ->where('type', $notification->type)
-                        ->where('subject_id', $notification->subject_id));
+                        ->where('subject_id', $notification->subject_id)
+                        ->when(! $this->accumulates($notification), fn (Builder $q) => $q->whereNull('read_at')));
                 }
             })
             ->groupBy('type', 'subject_id', 'from_user_id')
@@ -80,6 +102,11 @@ class GroupSenders
 
         foreach ($rows as $row) {
             $groups[$row->type."\0".$row->subject_id][] = (int) $row->from_user_id;
+        }
+
+        // A read stream entry: its own sender only.
+        foreach ($settled as $notification) {
+            $groups[$notification->type."\0".$notification->subject_id] = $notification->from_user_id ? [(int) $notification->from_user_id] : [];
         }
 
         $shownIds = [];
@@ -103,6 +130,17 @@ class GroupSenders
                 'count' => count($ids),
             ];
         }
+    }
+
+    /**
+     * Whether the group gathers every row ever sent about its subject: true
+     * when the subject is a post.
+     */
+    protected function accumulates(Notification $notification): bool
+    {
+        $model = Notification::getSubjectModels()[$notification->type] ?? null;
+
+        return $model !== null && is_a($model, Post::class, true);
     }
 
     /**

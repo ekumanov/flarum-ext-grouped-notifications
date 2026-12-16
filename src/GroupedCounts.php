@@ -46,14 +46,14 @@ class GroupedCounts
 
     public function unread(User $user): int
     {
-        [$rows, $newest] = $this->signal($user);
+        [$rows, $newest, $sum] = $this->signal($user);
 
         if ($rows === 0) {
             return 0;
         }
 
         return (int) $this->cache->remember(
-            "grouped-notifications.{$user->id}.unread.$rows.$newest",
+            "grouped-notifications.{$user->id}.unread.$rows.$newest.$sum",
             self::TTL,
             fn () => $this->countGroups($user, false)
         );
@@ -61,7 +61,7 @@ class GroupedCounts
 
     public function new(User $user): int
     {
-        [$rows, $newest] = $this->signal($user);
+        [$rows, $newest, $sum] = $this->signal($user);
 
         if ($rows === 0) {
             return 0;
@@ -70,17 +70,20 @@ class GroupedCounts
         $seen = $user->read_notifications_at?->getTimestamp() ?? 0;
 
         return (int) $this->cache->remember(
-            "grouped-notifications.{$user->id}.new.$rows.$newest.$seen",
+            "grouped-notifications.{$user->id}.new.$rows.$newest.$sum.$seen",
             self::TTL,
             fn () => $this->countGroups($user, true)
         );
     }
 
     /**
-     * Unread, not withdrawn rows: how many, and the newest id. Served from
-     * core's (user_id, is_deleted, read_at, type) index.
+     * Unread, not withdrawn rows: how many, the newest id, and the sum of the
+     * ids. Count and newest alone can repeat for a different set (withdraw
+     * row 1, restore row 2: NotificationSyncer restores old rows), so the sum
+     * tells such sets apart; ids are in the index, so it is just as cheap.
+     * Served from core's (user_id, is_deleted, read_at, type) index.
      *
-     * @return array{0: int, 1: int}
+     * @return array{0: int, 1: int, 2: int}
      */
     protected function signal(User $user): array
     {
@@ -88,10 +91,10 @@ class GroupedCounts
             ->where('user_id', $user->id)
             ->where('is_deleted', false)
             ->whereNull('read_at')
-            ->selectRaw('count(*) as aggregate, coalesce(max(id), 0) as newest')
+            ->selectRaw('count(*) as aggregate, coalesce(max(id), 0) as newest, coalesce(sum(id), 0) as total')
             ->first();
 
-        return [(int) $row->aggregate, (int) $row->newest];
+        return [(int) $row->aggregate, (int) $row->newest, (int) $row->total];
     }
 
     /**

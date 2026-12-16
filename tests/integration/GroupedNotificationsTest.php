@@ -183,6 +183,20 @@ class GroupedNotificationsTest extends TestCase
         $this->assertSame(1, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
     }
 
+    public function test_a_different_unread_set_with_the_same_size_and_newest_row_is_recounted(): void
+    {
+        // All of alice's unread likes on post 1: one entry.
+        $this->database()->table('notifications')->where('id', 5)->update(['subject_id' => 1]);
+        $this->assertSame(1, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
+
+        // Bob unlikes (row 1 withdrawn) and an old row is restored on post 2:
+        // still 4 unread rows with newest id 5, but now two entries.
+        $this->database()->table('notifications')->where('id', 1)->update(['is_deleted' => 1]);
+        $this->database()->table('notifications')->where('id', 3)->update(['is_deleted' => 0, 'subject_id' => 2]);
+
+        $this->assertSame(2, $this->json('GET', '/api/users/'.self::ALICE, self::ALICE)['data']['attributes']['unreadNotificationCount']);
+    }
+
     /**
      * A discussion is an ongoing stream: years of read notifications about it
      * are not one group.
